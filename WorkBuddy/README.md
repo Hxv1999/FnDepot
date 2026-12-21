@@ -1,5 +1,8 @@
 # WorkBuddy · 飞牛 fnOS 原生版（x86_64 / arm64）
 
+> 本仓库是 fork。相对上游的打包改动、可复现的构建套件和桌面版数据迁移工具见 [FORK.md](FORK.md)（构建细节在 [build/README.md](build/README.md)，迁移在 [tools/README.md](tools/README.md)）。
+> fork 内实测过的一版：`workbuddy-5.11.8-x86-v5.fpk`（内核 5.11.8.45417984，appname `workbuddy`，SHA-256 `aafeae751bd6cb3353abfd7540a42c8ed29650733c489ded439c401103b1dca3`）。
+
 把腾讯 WorkBuddy 的 Linux 运行时适配成飞牛 fnOS 的**原生 Web 应用**（非 Docker、非桌面串流）：
 服务端跑在 NAS 上，浏览器 / 飞牛桌面里直接用完整工作台——Agent 对话、文件与终端操作、办公文档、专家技能、MCP / Skills，关掉浏览器后任务仍在 NAS 上继续。
 

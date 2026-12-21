@@ -1,0 +1,8 @@
+# 构建中间产物 / 官方安装包，不入库
+_tmp/
+payload/
+*.fpk
+*.deb
+*.exe
+*.7z
+workbuddy-*.fpk

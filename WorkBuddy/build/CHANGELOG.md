@@ -1,0 +1,27 @@
+# 打包 / 修复记录
+
+只记「怎么改的、为什么改」，方便下一版官方内核升级时照着复核。
+
+## 5.11.8.3（当前，对应内核 5.11.8.45417984）
+
+| # | 现象 | 根因 | 改法 |
+|---|---|---|---|
+| 1 | 应用中心装不上，提示「应用包不符合系统要求」 | `manifest` 的 `appname` 用了带点的 `icu.anlanas.workbuddy`，应用中心不接受 | 改为 `workbuddy`，同步 `cmd/*` 里的 `APP=`、`/var/apps/...` 路径、`ui/config` 的 `workbuddy.main` |
+| 2 | 界面「关于」显示 5.6.2 | `adapter/shim.js` 里 `APP_VERSION` 是 5.6.2 时代留下的硬编码 | 改为 `5.11.8`，由 `/_wb/shim.js` 下发 |
+| 3 | 设置 → 模型 打开即报 `Cannot read properties of undefined (reading 'ready')` | `localModels.getDeploymentPlan()` 返回 `{}`，渲染层直接取 `engine.ready` | 返回结构完整的空计划（`hardwareEligible:false` + `models:[]` + 完整 `engine`），另给 `ModelsSettingsPanel` 的渲染守卫加 `!t.engine` 判断 |
+| 4 | 设置 → 数据导入 显示「网络异常 / 重新加载」 | 该面板是 `edge-sync` 扩展的 `taskImport`，依赖端到端设备配对（`wb-net` 原生引擎），浏览器模式下永远拿不到设备 | 删除 `resources/extensions/edge-sync/extension.json` 的 `ui.settings`，入口不再出现 |
+| 5 | manifest 字段集与官方包不一致 | 少 `install_dep_apps` | 与官方 5.6.2.4 逐字段对齐；外层 tar 条目顺序也按官方（`app.tgz` 打头） |
+
+冒烟结论：`daemon ready`、`/_wb/health` → `ready:true`、`extensions:startupFinished` 正常 dispatch、渲染层登录页正常、设置面板全部可打开。
+
+## 5.11.8（上游基线）
+
+见 `../README.md` 的「本版更新」。与桌面版的关键差异：`better-sqlite3` 被 `node:sqlite` 取代、daemon 输出改分帧协议、启动事件改名。
+
+## 下次内核升级时按这个顺序核对
+
+1. `main/daemon-app-server-entry.js` 是否还在原路径（`install_callback` 会校验）
+2. daemon 的 stdio 协议有没有再变（看 `host-power-events.js` 里的 `writeDaemonStdioFrame`）
+3. 启动事件名（`extensions:startupFinished` 是否会再改）
+4. `preload/index.js` 新增了哪些 `window.workbuddyDesktop` 方法 → `shim.js` 补对应的安全空实现
+5. `cli/vendor` 与 `native/` 下有没有新增架构相关的二进制（Windows 包移植时必须换成 linux 版）
