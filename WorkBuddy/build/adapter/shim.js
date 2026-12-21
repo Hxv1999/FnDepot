@@ -559,6 +559,68 @@
       setEngineKeepAlive: function () { return Promise.resolve(); },
       onPlanUpdate: function (handler) { return function () {}; }
     },
+    // 多窗口管理器：浏览器/服务端部署只有"一个窗口"，语义等价于单窗口自我引用。
+    // 渲染层多处（Office 服务 bootstrap、独立窗口、artifact 新窗口）会调
+    // windows.getSelf() / windows.list()，缺 list 会抛 "t.list is not a function"。
+    windows: {
+      getSelf: function () {
+        return Promise.resolve({ appId: 'main', windowId: 'main-window', kind: 'main', title: 'WorkBuddy', focused: true });
+      },
+      list: function () {
+        return Promise.resolve([{ appId: 'main', windowId: 'main-window', kind: 'main', title: 'WorkBuddy', focused: true }]);
+      },
+      getInitialPayload: function () { return Promise.resolve(null); },
+      getSessionState: function () { return Promise.resolve(null); },
+      setSessionState: function () { return Promise.resolve(true); },
+      consumeMessages: function () { return Promise.resolve([]); },
+      ackMessage: function () { return Promise.resolve(true); },
+      open: function () { return Promise.resolve(null); },
+      focus: function () { return Promise.resolve(false); },
+      closeById: function () { return Promise.resolve(false); },
+      close: function () { return Promise.resolve(); },
+      navigate: function () { return Promise.resolve(); },
+      postMessage: function () { return Promise.resolve(false); },
+      reload: function () { try { window.location.reload(); } catch (e) {} return Promise.resolve(); },
+      minimize: function () { return Promise.resolve(); },
+      maximize: function () { return Promise.resolve(); },
+      unmaximize: function () { return Promise.resolve(); },
+      isMaximized: function () { return Promise.resolve(false); },
+      isFullscreen: function () { return Promise.resolve(!!document.fullscreenElement); },
+      setFullscreen: function (v) { return Promise.resolve(!!v); },
+      toggleFullscreen: function () { return currentWindow.toggleFullscreen(); },
+      onOpened: function () { return function () {}; },
+      onClosed: function () { return function () {}; },
+      onMessage: function () { return function () {}; },
+      onStateChanged: function () { return function () {}; }
+    },
+    // 自建专家（experts）：桌面端本身在 preload 里就是 notSupported 兜底，
+    // 这里给空集合，保证列表页显示为空而不是整页报错。
+    experts: {
+      custom: {
+        list: function () { return Promise.resolve({ items: [], total: 0, hasMore: false }); },
+        get: function () { return Promise.resolve(null); },
+        delete: function () { return Promise.resolve(true); },
+        addUser: function () { return Promise.resolve(null); },
+        clearSessionMarker: function () { return Promise.resolve(true); }
+      },
+      cloudSync: {
+        list: function () { return Promise.resolve({ items: [] }); },
+        upload: function () { return Promise.resolve(null); },
+        download: function () { return Promise.resolve(null); },
+        deleteCloud: function () { return Promise.resolve(true); }
+      },
+      import: {
+        preview: function () { return Promise.resolve(null); },
+        fromPath: function () { return Promise.resolve(null); },
+        fromUrl: function () { return Promise.resolve(null); }
+      },
+      share: {
+        precheck: function () { return Promise.resolve({}); },
+        exportZip: function () { return Promise.resolve(null); },
+        scanStatus: function () { return Promise.resolve({}); }
+      },
+      requirements: function () { return Promise.resolve({}); }
+    },
     performance: { getRendererMetrics: function () { return Promise.resolve({}); } },
     ipcRenderer: ipcRenderer
   };

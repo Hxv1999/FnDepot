@@ -2,7 +2,14 @@
 
 只记「怎么改的、为什么改」，方便下一版官方内核升级时照着复核。
 
-## 5.11.8.3（当前，对应内核 5.11.8.45417984）
+## 5.11.8.4（当前）
+
+| # | 现象 | 根因 | 改法 |
+|---|---|---|---|
+| 6 | 界面弹 toast `t.list is not a function` | 渲染层多窗口管理（Office 服务 bootstrap、独立窗口、artifact 开新窗口）会调 `hostApi.windows.getSelf()` / `windows.list()`；`shim.js` 只给了单数 `window.getCurrentWindow`，`windows` 命名空间整体缺失，`list` 不存在即报此错 | `shim.js` 新增 `windows` 命名空间：`getSelf()` / `list()` 返回唯一的 `main-window`，另给 `open/focus/closeById/navigate/postMessage/getInitialPayload/consumeMessages/set|getSessionState/onOpened|onClosed|onMessage|onStateChanged` 等安全空实现 |
+| 7 | 同上（预防性） | 渲染层还会碰 `wb.experts.custom.list()` 一类自建专家接口，桌面端 preload 本身也是 `notSupported` 兜底 | `shim.js` 新增 `experts` 命名空间（`custom` / `cloudSync` / `import` / `share` / `requirements`），列表返回空集合，避免整页崩溃 |
+
+## 5.11.8.3（对应内核 5.11.8.45417984）
 
 | # | 现象 | 根因 | 改法 |
 |---|---|---|---|
@@ -25,3 +32,4 @@
 3. 启动事件名（`extensions:startupFinished` 是否会再改）
 4. `preload/index.js` 新增了哪些 `window.workbuddyDesktop` 方法 → `shim.js` 补对应的安全空实现
 5. `cli/vendor` 与 `native/` 下有没有新增架构相关的二进制（Windows 包移植时必须换成 linux 版）
+
