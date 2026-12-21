@@ -13,7 +13,7 @@
 
 .PARAMETER Mode
     full  —— 数据库 + 会话 + 项目文件 + 附件（默认，最大，最完整）
-    slim  —— 只搬数据库、记忆、任务、技能配置（几十 MB，适合只要对话历史）
+    slim  —— 只搬数据库、记忆、任务、技能配置（几 MB；会话正文在 workspace/，不含）
 
 .EXAMPLE
     .\pack-desktop-data.ps1
@@ -23,7 +23,8 @@
 param(
     [string]$Out,
     [ValidateSet('full', 'slim')]
-    [string]$Mode = 'full'
+    [string]$Mode = 'full',
+    [switch]$Force
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,11 +34,14 @@ if (-not (Test-Path -LiteralPath $src)) { throw "找不到桌面版数据目录�
 if (-not $Out) { $Out = Join-Path ([Environment]::GetFolderPath('Desktop')) ("WorkBuddy-desktop-data-{0}.zip" -f (Get-Date -Format 'yyyyMMdd')) }
 
 $running = Get-Process -Name 'WorkBuddy' -ErrorAction SilentlyContinue
-if ($running) {
+if ($running -and -not $Force) {
     Write-Host '⚠ 检测到 WorkBuddy 正在运行。' -ForegroundColor Yellow
     Write-Host '  数据库可能正在写入，搬过去可能是坏库。建议先退出桌面版再跑本脚本。' -ForegroundColor Yellow
     $ans = Read-Host '  仍然继续？(y/N)'
     if ($ans -ne 'y') { return }
+}
+elseif ($running) {
+    Write-Host '⚠ WorkBuddy 正在运行，按 -Force 继续（建议之后核对会话是否完整）。' -ForegroundColor Yellow
 }
 
 # 数据库三件套必须一起搬，否则 WAL 里的最新事务会丢
@@ -91,3 +95,6 @@ try {
 finally {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+# robocopy 会把 0/1/2/3 等非零但正常的退出码写进 $LASTEXITCODE，这里显式归零
+exit 0
