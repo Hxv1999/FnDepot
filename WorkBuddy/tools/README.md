@@ -1,53 +1,83 @@
 # tools —— 桌面版数据迁移
 
-## 为什么能直接搬
+## 为什么可以合并（不用转换器）
 
-桌面版 WorkBuddy 和 NAS 版是**同一个应用内核**，数据目录结构完全一致：
+桌面版和 NAS 版是同一个内核，数据目录与表结构完全一致：
 
-| | Windows 桌面版 | fnOS NAS 版 |
+| 内容 | 桌面版 `%USERPROFILE%\.workbuddy` | NAS `/var/apps/workbuddy/var/.workbuddy` |
 |---|---|---|
-| 数据根 | `%USERPROFILE%\.workbuddy` | `/var/apps/workbuddy/var/.workbuddy` |
-| 台账库 | `workbuddy.db`（SQLite，WAL 模式） | 同 |
-| 会话内容 | `workspace/sessions/<id>/` | 同 |
-| 记忆 / 任务 / 技能 | `memory/`、`tasks/`、`skills/` | 同 |
-| 项目文件 | `projects/`、`blobs/`、`artifact-index/` | 同 |
+| 会话台账 | `workbuddy.db` → `sessions` / `session_usage` / `workspaces` | 同 |
+| **对话正文** | `projects/<cwd-slug>/<session-id>.jsonl` | 同 |
+| 任务与计划步骤 | `tasks/<session-id>/N.json` | 同 |
+| 产物索引 | `changes-index/`、`artifact-index/` | 同 |
+| 记忆 | `memory/<uid>_memory.md` | 同 |
+| 垃圾（不用搬） | `binaries/`(1.7G)、`plugins/`(316M)、`logs/`、`cache/`、`workspace/sessions/*/modify_backup`(3.2G) | — |
 
-所以不需要改库、不需要写转换器，**整目录搬过去即可**。要排除的只有：`binaries/`（1.7 GB 的 CLI 二进制，NAS 版自带）、`plugins/`（会自己下载）、`logs/`、`cache/`。
+所以迁移＝**把上表内容增量补进 NAS**，而不是整目录覆盖。整目录覆盖会把 NAS 的登录态、设备身份、令牌一起冲掉。
 
-## 一、在 Windows 上打包
+## 流程（三步）
+
+### 1. Windows：打包
 
 ```powershell
 cd E:\GitHub\FnDepot\WorkBuddy\tools
-.\pack-desktop-data.ps1              # 全量：数据库 + 会话 + 项目 + 附件（约 3–4 GB）
-.\pack-desktop-data.ps1 -Mode slim   # 精简：数据库 + 记忆 + 任务 + 技能（几十 MB）
+.\pack-desktop-data.ps1                 # 全量（约 3–4 GB）
+.\pack-desktop-data.ps1 -Mode slim      # 只要台账+记忆+任务（几 MB）
 ```
 
-执行前**先退出桌面版 WorkBuddy**（脚本会提醒），否则 WAL 里正在写的事务可能丢。
-脚本只读源目录，产物是桌面上的 `WorkBuddy-desktop-data-<日期>.zip`。
+先退出桌面版 WorkBuddy（脚本会提醒；`-Force` 可跳过）。
+脚本只读源目录，产物在桌面：`WorkBuddy-desktop-data-<日期>.zip`。
 
-## 二、在 NAS 上落盘
+### 2. NAS：解压
 
 ```bash
-# 1) 应用中心 → WorkBuddy → 停止
-# 2) 备份现有数据（一定做，能回退）
-cp -a /var/apps/workbuddy/var/.workbuddy /var/apps/workbuddy/var/.workbuddy.bak.$(date +%Y%m%d)
-
-# 3) 把 zip 传上去（飞牛文件管理器拖进任意目录，或用 scp）
-cd /var/apps/workbuddy/var/.workbuddy
-unzip -o /path/to/WorkBuddy-desktop-data-20261221.zip
-
-# 4) 属主修正（应用以 workbuddy 用户跑）
-chown -R workbuddy:workbuddy /var/apps/workbuddy/var/.workbuddy
-
-# 5) 应用中心 → 启动
+mkdir -p /tmp/wb-desktop
+unzip -o ~/WorkBuddy-desktop-data-20261221.zip -d /tmp/wb-desktop
 ```
 
-打开应用后看两处：会话列表里有没有桌面端的对话、`记忆与进化` 里的条目在不在。
+### 3. NAS：合并
 
-## 三、注意事项
+```bash
+# 先看一眼会写什么
+python3 /path/to/tools/merge-into-nas.py --source /tmp/wb-desktop --dry-run
 
-- **账号**：桌面端和 NAS 端要登录**同一个账号**，否则 App 里看不到对方的云端会话（本地会话直接读库，不受影响）。
-- **会话里引用的绝对路径**：桌面端 `C:\Users\...` 的路径在 NAS 上不存在，文件引用会失效，会话正文本身不受影响。
-- **token 与设备身份**：`device-id`、`keyblob`、`edge-sync-mapping-v4.db` 属于设备身份，跨设备搬会冲突，脚本**故意不包含**它们，NAS 端会用自己的。
-- **回退**：把 `.workbuddy.bak.<日期>` 换回来即可。
-- **升级不冲突**：数据在 `var/`，与应用文件分开，后续升级 fpk 不会动它。
+# 先合文件（对话正文、任务、索引、记忆）
+python3 /path/to/tools/merge-into-nas.py --source /tmp/wb-desktop
+
+# 如果启动后列表里没有会话，再补台账（会自动备份 db）
+python3 /path/to/tools/merge-into-nas.py --source /tmp/wb-desktop --mode db
+# 或者一次做完
+python3 /path/to/tools/merge-into-nas.py --source /tmp/wb-desktop --mode all
+
+# 属主与重启
+chown -R workbuddy:workbuddy /var/apps/workbuddy/var/.workbuddy
+# 应用中心 → 启动 WorkBuddy
+```
+
+脚本做的事：
+
+- 会话 id 是 UUID，两端天然不冲突，直接沿用原 id 插入；重复跑只补差集（幂等）
+- 桌面端的 `user_id` 会被改写成 NAS 上已有会话的账号 id（`--user-id` 可指定）
+- 会话 `cwd` 里的 `C:\...`、`C:/...` 会被改写成 `--workspace`（默认 `/var/apps/workbuddy/workspace`）
+- 动 db 之前自动把目标库备份成 `workbuddy.db.bak.<时间戳>`
+- `--dry-run` 只统计不落盘；`--overwrite` 才覆盖同名文件
+
+## 注意事项
+
+- **账号**：两端要登录**同一个账号**，否则云端会话看不到（本地会话直接读库，不受影响）。
+- **会话里的绝对路径**：正文里提到的 `C:\Users\...` 文件引用在 NAS 上不存在，会话能读、附件点不开。
+- **设备身份不搬**：`device-id`、`keyblob`、`edge-sync-mapping-v4.db` 属于这台机器的身份，脚本故意不包含，NAS 用自己的。
+- **登录态不搬**：`security/`、`local_storage/` 里的 token 是设备+账号绑定的，搬过去也无效，重新登录即可。
+- **回退**：db 有 `.bak.<时间戳>`；文件层面的新增都是「原来没有才写」，把新增的 `projects/<slug>/<id>.jsonl` 删掉即可复原。
+- **升级不冲突**：数据在 `var/`，与安装包分离，后续升级 fpk 不会动它。
+
+## 备选：整目录覆盖（不推荐）
+
+只有在你确认 NAS 上还没登录、没有任何数据时才考虑：
+
+```bash
+# 停应用 → 备份 → 覆盖 → chown → 启动
+cp -a /var/apps/workbuddy/var/.workbuddy{,.bak.$(date +%Y%m%d)}
+unzip -o xxx.zip -d /var/apps/workbuddy/var/.workbuddy
+chown -R workbuddy:workbuddy /var/apps/workbuddy/var/.workbuddy
+```
