@@ -692,5 +692,102 @@
     (document.head || document.documentElement).appendChild(wbStyle);
   } catch (e) {}
 
+  // -------------------------------------------------------------------------
+  // 诊断面板（仅排查用）：抓 uncaught error / unhandledrejection / console.error
+  // 显示在最上层，可一键复制堆栈，方便定位 "t.list is not a function" 一类
+  // 只在运行时才出现的错。发布版可整体删掉这一段。
+  // -------------------------------------------------------------------------
+  (function installDiagnostics() {
+    var recs = [];
+    var panel = null;
+
+    function normalize(err) {
+      if (err && typeof err === 'object') {
+        return { msg: String(err.message || err), stack: String(err.stack || '') };
+      }
+      return { msg: String(err), stack: '' };
+    }
+
+    function render() {
+      try {
+        if (!document.body) return;
+        if (!panel) {
+          panel = document.createElement('div');
+          panel.id = 'wb-diag-panel';
+          panel.style.cssText = 'position:fixed;left:12px;bottom:12px;width:720px;max-width:calc(100vw - 24px);'
+            + 'max-height:46vh;overflow:auto;z-index:2147483600;background:rgba(16,18,24,.94);color:#e6e6e6;'
+            + 'font:11px/1.5 ui-monospace,Consolas,monospace;border:1px solid #3a3f4b;border-radius:8px;'
+            + 'box-shadow:0 8px 28px rgba(0,0,0,.45);padding:0;';
+          document.body.appendChild(panel);
+        }
+        var html = '<div style="position:sticky;top:0;display:flex;gap:8px;align-items:center;'
+          + 'padding:6px 8px;background:#1b1f27;border-bottom:1px solid #3a3f4b;">'
+          + '<b style="flex:1">WB 诊断 · ' + recs.length + ' 条</b>'
+          + '<button data-act="copy" style="cursor:pointer">复制全部</button>'
+          + '<button data-act="clear" style="cursor:pointer">清空</button>'
+          + '<button data-act="hide" style="cursor:pointer">收起</button></div>';
+        for (var i = recs.length - 1; i >= Math.max(0, recs.length - 6); i--) {
+          var r = recs[i];
+          html += '<div style="padding:6px 8px;border-bottom:1px dashed #2c313b;white-space:pre-wrap;word-break:break-all">'
+            + '<span style="color:#ff8f8f">[' + r.src + ']</span> ' + escapeHtml(r.msg)
+            + (r.stack ? '\n<span style="color:#8fb8ff">' + escapeHtml(r.stack.split('\n').slice(0, 8).join('\n')) + '</span>' : '')
+            + '</div>';
+        }
+        panel.innerHTML = html;
+        panel.querySelector('[data-act="copy"]').onclick = function () {
+          var text = recs.map(function (r) {
+            return '[' + r.src + '] ' + r.msg + (r.stack ? '\n' + r.stack : '');
+          }).join('\n\n');
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text);
+          } catch (e) {}
+          var ta = document.createElement('textarea');
+          ta.value = text; document.body.appendChild(ta); ta.select();
+          try { document.execCommand('copy'); } catch (e) {}
+          document.body.removeChild(ta);
+          this.textContent = '已复制';
+        };
+        panel.querySelector('[data-act="clear"]').onclick = function () { recs.length = 0; render(); };
+        panel.querySelector('[data-act="hide"]').onclick = function () { panel.style.display = 'none'; };
+      } catch (e) {}
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; });
+    }
+
+    function push(src, err) {
+      try {
+        var n = normalize(err);
+        n.src = src;
+        recs.push(n);
+        if (recs.length > 40) recs.shift();
+        if (panel) panel.style.display = 'block';
+        render();
+      } catch (e) {}
+    }
+
+    window.addEventListener('error', function (ev) { push('error', ev && (ev.error || ev.message)); });
+    window.addEventListener('unhandledrejection', function (ev) { push('reject', ev && ev.reason); });
+    ['error', 'warn'].forEach(function (lvl) {
+      var orig = console[lvl];
+      console[lvl] = function () {
+        try {
+          var args = Array.prototype.slice.call(arguments);
+          var errLike = null;
+          for (var i = 0; i < args.length; i++) {
+            if (args[i] instanceof Error) { errLike = args[i]; break; }
+          }
+          if (errLike) push('console.' + lvl, errLike);
+          else if (lvl === 'error') {
+            var txt = args.map(function (a) { return typeof a === 'string' ? a : ''; }).join(' ');
+            if (/is not a function|Cannot read|undefined is not/.test(txt)) push('console.log', txt);
+          }
+        } catch (e) {}
+        return orig.apply(console, arguments);
+      };
+    });
+  })();
+
   console.info('[wb-shim] WorkBuddy NAS bridge installed');
 })();
