@@ -329,8 +329,19 @@ class DaemonBridge {
     const channel = String(frame.channel || '');
     let result = null;
     switch (channel) {
+      // daemon 的所有外网请求都要先问宿主"这条 URL 该怎么走代理"。
+      // 桌面端由 Electron 的 session.resolveProxy 回答；我们这边直接告诉它
+      // "没有代理、直连"，否则 daemon 会抛 `must return a PAC rule`，
+      // 导致模型/配置/资源等全部域名请求失败（表现为 400 / 未知错误）。
       case 'desktopHost:resolveProxy':
+        result = 'DIRECT';
+        break;
       case 'desktopHost:getEffectiveProxyMode':
+        result = 'none';
+        break;
+      case 'desktopHost:applyProxySettings':
+        result = { HTTP_PROXY: '', HTTPS_PROXY: '', NO_PROXY: '' };
+        break;
       case 'desktopHost:getKerberosProxyStatus':
       case 'desktopHost:getTuringDeviceToken':
       case 'desktopHost:tencentDocsEngineOriginChanged':

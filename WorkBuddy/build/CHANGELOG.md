@@ -2,7 +2,13 @@
 
 只记「怎么改的、为什么改」，方便下一版官方内核升级时照着复核。
 
-## 5.11.8.6（当前）
+## 5.11.8.7（当前）
+
+| # | 现象 | 根因 | 改法 |
+|---|---|---|---|
+| 10 | 老会话发消息一律「抱歉，发生未知错误暂无响应」，底部横幅 400；`project:list` 失败；外观/资源接口全挂 | **daemon 的每一个外网请求都要先向宿主问"这条 URL 怎么走代理"**：`desktopHost:getEffectiveProxyMode` / `desktopHost:resolveProxy`。我们原来两个都回 `null`，daemon 抛出 `desktopHost:resolveProxy must return a PAC rule`，于是**所有域名请求全灭**（模型、项目、外观、MCP 全挂），渲染层拿不到模型目录 → 请求参数非法 → 400 | `server.mjs` 的 `onHostRequest`：`resolveProxy` → `'DIRECT'`、`getEffectiveProxyMode` → `'none'`、`applyProxySettings` → `{HTTP_PROXY:'',HTTPS_PROXY:'',NO_PROXY:''}`；日志里 `[PacRpc] request failed` / `[DomainHttp] ... FAIL` 应消失 |
+
+## 5.11.8.6
 
 | # | 现象 | 根因 | 改法 |
 |---|---|---|---|
@@ -44,6 +50,7 @@
 3. 启动事件名（`extensions:startupFinished` 是否会再改）
 4. `preload/index.js` 新增了哪些 `window.workbuddyDesktop` 方法 → `shim.js` 补对应的安全空实现
 5. `cli/vendor` 与 `native/` 下有没有新增架构相关的二进制（Windows 包移植时必须换成 linux 版）
+
 
 
 
