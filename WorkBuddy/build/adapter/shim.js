@@ -821,6 +821,7 @@
       };
     } catch (e) {}
 
+    window.__wbListTrap = function (stack) { push('list-trap', stack); };
     window.addEventListener('error', function (ev) { push('error', ev && (ev.error || ev.message)); });
     window.addEventListener('unhandledrejection', function (ev) { push('reject', ev && ev.reason); });
     ['error', 'warn'].forEach(function (lvl) {
@@ -841,6 +842,39 @@
         return orig.apply(console, arguments);
       };
     });
+  })();
+
+  // -------------------------------------------------------------------------
+  // list 探针：在 Object.prototype 上挂一个非枚举的 list getter，只有当对象
+  // 自己/原型链上都没有 list 时才会命中。命中时把当时的调用栈记下来，
+  // 用来抓 "t.list is not a function" 到底是哪一行在调。最多记 40 条，
+  // 记满自动移除，避免长期污染运行时。
+  // -------------------------------------------------------------------------
+  (function installListTrap() {
+    var hits = 0;
+    var LIMIT = 40;
+    try {
+      Object.defineProperty(Object.prototype, 'list', {
+        configurable: true,
+        enumerable: false,
+        get: function () {
+          try {
+            hits += 1;
+            var st = new Error('list-trap').stack || '';
+            if (st.indexOf('assets/') >= 0 && window.__wbListTrap) window.__wbListTrap(st);
+            if (hits >= LIMIT) {
+              try { delete Object.prototype.list; } catch (e) {}
+            }
+          } catch (e) {}
+          return undefined;
+        },
+        set: function (v) {
+          try {
+            Object.defineProperty(this, 'list', { value: v, writable: true, enumerable: true, configurable: true });
+          } catch (e) {}
+        }
+      });
+    } catch (e) {}
   })();
 
   console.info('[wb-shim] WorkBuddy NAS bridge installed');

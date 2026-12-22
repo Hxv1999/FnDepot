@@ -2,7 +2,13 @@
 
 只记「怎么改的、为什么改」，方便下一版官方内核升级时照着复核。
 
-## 5.11.8.7（当前）
+## 5.11.8.8（当前）
+
+| # | 现象 | 根因 | 改法 |
+|---|---|---|---|
+| 11 | 新会话发消息弹 `t.list is not a function`（老会话正常），诊断面板抓不到（这个错被 catch 后只弹 toast，不进 console） | 需要知道是哪个对象的 `list` 缺失；渲染层 `.list()` 调用点太多，靠猜无解 | `shim.js` 加 **list 探针**：在 `Object.prototype` 上挂非枚举 getter `list`，只有对象自身/原型链都没有 `list` 时才命中，命中即记录当时的调用栈到诊断面板；最多记 40 次后自动 `delete`，不长期污染运行时 |
+
+## 5.11.8.7
 
 | # | 现象 | 根因 | 改法 |
 |---|---|---|---|
@@ -50,6 +56,7 @@
 3. 启动事件名（`extensions:startupFinished` 是否会再改）
 4. `preload/index.js` 新增了哪些 `window.workbuddyDesktop` 方法 → `shim.js` 补对应的安全空实现
 5. `cli/vendor` 与 `native/` 下有没有新增架构相关的二进制（Windows 包移植时必须换成 linux 版）
+
 
 
 
