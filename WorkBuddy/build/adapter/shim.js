@@ -724,6 +724,7 @@
           + 'padding:6px 8px;background:#1b1f27;border-bottom:1px solid #3a3f4b;">'
           + '<b style="flex:1">WB 诊断 · ' + recs.length + ' 条</b>'
           + '<button data-act="copy" style="cursor:pointer">复制全部</button>'
+          + '<button data-act="diag" style="cursor:pointer">拉日志</button>'
           + '<button data-act="clear" style="cursor:pointer">清空</button>'
           + '<button data-act="hide" style="cursor:pointer">收起</button></div>';
         for (var i = recs.length - 1; i >= Math.max(0, recs.length - 6); i--) {
@@ -747,6 +748,21 @@
           document.body.removeChild(ta);
           this.textContent = '已复制';
         };
+        panel.querySelector('[data-act="diag"]').onclick = function () {
+          var btn = this;
+          btn.textContent = '拉取中…';
+          var qs = (typeof TOKEN !== 'undefined' && TOKEN) ? ('?token=' + encodeURIComponent(TOKEN)) : '';
+          fetch('/_wb/diag' + qs, { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+              var txt = (d.files || []).map(function (f) {
+                return '== ' + f.file + ' (' + f.totalLines + ' 行)\n' + (f.picked || []).join('\n');
+              }).join('\n\n');
+              push('server-log', txt || ('空：' + JSON.stringify(d)));
+              btn.textContent = '拉日志';
+            })
+            .catch(function (e) { push('diag-fail', e); btn.textContent = '拉日志'; });
+        };
         panel.querySelector('[data-act="clear"]').onclick = function () { recs.length = 0; render(); };
         panel.querySelector('[data-act="hide"]').onclick = function () { panel.style.display = 'none'; };
       } catch (e) {}
@@ -766,6 +782,44 @@
         render();
       } catch (e) {}
     }
+
+    // 记录失败的 HTTP 请求（含响应体前 3KB）：400 这类"服务器判定参数不合法"
+    // 只有看到响应体才知道真实原因。
+    try {
+      var origFetch = window.fetch;
+      if (typeof origFetch === 'function') {
+        window.fetch = function () {
+          var args = arguments;
+          var input = args[0];
+          var u = typeof input === 'string' ? input : (input && input.url) || '';
+          return origFetch.apply(window, args).then(function (res) {
+            try {
+              if (!res.ok) {
+                res.clone().text().then(function (t) {
+                  push('http ' + res.status + ' ' + String(u).slice(0, 200), t.slice(0, 3000) || '(空响应体)');
+                }).catch(function () {});
+              }
+            } catch (e) {}
+            return res;
+          }, function (err) { push('fetch-fail ' + String(u).slice(0, 200), err); throw err; });
+        };
+      }
+      var origOpen = XMLHttpRequest.prototype.open;
+      var origSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (method, url) {
+        this.__wbUrl = method + ' ' + url;
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function () {
+        var xhr = this;
+        xhr.addEventListener('loadend', function () {
+          try {
+            if (xhr.status >= 400) push('xhr ' + xhr.status + ' ' + String(xhr.__wbUrl || '').slice(0, 200), String(xhr.responseText || '').slice(0, 3000) || '(空响应体)');
+          } catch (e) {}
+        });
+        return origSend.apply(this, arguments);
+      };
+    } catch (e) {}
 
     window.addEventListener('error', function (ev) { push('error', ev && (ev.error || ev.message)); });
     window.addEventListener('unhandledrejection', function (ev) { push('reject', ev && ev.reason); });

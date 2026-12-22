@@ -511,6 +511,33 @@ const server = http.createServer(async (req, res) => {
     res.end('unauthorized — open WorkBuddy from the fnOS desktop entry');
     return;
   }
+  // 诊断用：回吐 daemon.log 里跟报错相关的行（模型请求 400 之类），
+  // 让界面上就能看到服务端到底回了什么，不必进 NAS 翻文件。
+  if (url.pathname === '/_wb/diag') {
+    const out = { ok: true, files: [] };
+    try {
+      const candidates = [
+        path.join(DATA_DIR, '.workbuddy', 'logs', 'daemon.log'),
+        path.join(LOG_DIR, 'daemon.log'),
+        path.join(LOG_DIR, 'adapter.log'),
+      ];
+      const seen = new Set();
+      for (const file of candidates) {
+        if (seen.has(file)) continue;
+        seen.add(file);
+        let txt = '';
+        try { txt = await fsp.readFile(file, 'utf8'); } catch (e) { continue; }
+        const lines = txt.split('\n');
+        const picked = lines
+          .filter((l) => /"level":"(error|warn)"/i.test(l) || /\b400\b/.test(l) || /invalid|exception|请求无效|参数不合法/i.test(l))
+          .slice(-80);
+        out.files.push({ file: file.replace(DATA_DIR, '<data>'), size: txt.length, totalLines: lines.length, picked });
+      }
+    } catch (e) { out.error = String(e && e.message || e); }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(out));
+    return;
+  }
   if (url.pathname === '/_wb/shim.js') {
     try {
       const js = await fsp.readFile(SHIM_PATH);
